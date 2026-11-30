@@ -1,0 +1,5 @@
+{"request_id":"demo-001","event":"request_received","decision":"accepted","detail":"prompt_content_omitted"}
+{"request_id":"demo-001","event":"tool_proposed","decision":"pending","detail":"get_ticket"}
+{"request_id":"demo-001","event":"tool_authorization","decision":"allow","detail":"get_ticket"}
+{"request_id":"demo-001","event":"tool_executed","decision":"success","detail":"get_ticket"}
+{"request_id":"demo-001","event":"response_completed","decision":"success","detail":"model_answer"}

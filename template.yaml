@@ -1,0 +1,150 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Transform: AWS::Serverless-2016-10-31
+Description: >
+  A read-only support-ticket agent protected by a pinned Amazon Bedrock Guardrail.
+
+Rules:
+  DeployInUSEast1:
+    Assertions:
+      - Assert: !Equals [!Ref AWS::Region, us-east-1]
+        AssertDescription: This demo uses a Guardrail configured in us-east-1.
+
+Parameters:
+  TicketsTableName:
+    Type: String
+    Default: SupportTickets
+    AllowedPattern: "^[A-Za-z0-9_.-]{3,255}$"
+    Description: Name for the demo's synthetic-ticket DynamoDB table.
+  BedrockModelId:
+    Type: String
+    Default: us.amazon.nova-micro-v1:0
+    AllowedValues:
+      - us.amazon.nova-micro-v1:0
+    Description: Bedrock US inference profile used by the agent.
+  GuardrailId:
+    Type: String
+    AllowedPattern: "^[a-z0-9]+$"
+    Description: ID of the Bedrock Guardrail to pin for every model request.
+  GuardrailVersion:
+    Type: String
+    Default: "1"
+    AllowedPattern: "^[0-9]+$"
+    Description: Published Guardrail version; do not use DRAFT for a deployed demo.
+
+Resources:
+  TicketsTable:
+    Type: AWS::DynamoDB::Table
+    DeletionPolicy: Delete
+    UpdateReplacePolicy: Delete
+    Properties:
+      TableName: !Ref TicketsTableName
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: ticket_id
+          AttributeType: S
+      KeySchema:
+        - AttributeName: ticket_id
+          KeyType: HASH
+      SSESpecification:
+        SSEEnabled: true
+
+  AgentLogGroup:
+    Type: AWS::Logs::LogGroup
+    DeletionPolicy: Delete
+    Properties:
+      LogGroupName: /aws/lambda/secure-support-agent-demo-agent
+      RetentionInDays: 7
+
+  AgentExecutionRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: !Sub secure-support-agent-demo-${AWS::AccountId}
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: lambda.amazonaws.com
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: secure-support-agent-demo-runtime
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Sid: ReadOnlySyntheticTickets
+                Effect: Allow
+                Action:
+                  - dynamodb:GetItem
+                Resource: !GetAtt TicketsTable.Arn
+              - Sid: WriteOnlyToFunctionLogGroup
+                Effect: Allow
+                Action:
+                  - logs:CreateLogStream
+                  - logs:PutLogEvents
+                Resource: !Sub arn:${AWS::Partition}:logs:${AWS::Region}:${AWS::AccountId}:log-group:/aws/lambda/secure-support-agent-demo-agent:*
+              - Sid: InvokeConfiguredInferenceProfileWithPinnedGuardrail
+                Effect: Allow
+                Action:
+                  - bedrock:InvokeModel
+                Resource: !Sub arn:${AWS::Partition}:bedrock:${AWS::Region}:${AWS::AccountId}:inference-profile/${BedrockModelId}
+                Condition:
+                  StringEquals:
+                    bedrock:GuardrailIdentifier: !Sub arn:${AWS::Partition}:bedrock:${AWS::Region}:${AWS::AccountId}:guardrail/${GuardrailId}:${GuardrailVersion}
+              - Sid: InvokeOnlyUSProfileModelsWithPinnedGuardrail
+                Effect: Allow
+                Action:
+                  - bedrock:InvokeModel
+                Resource:
+                  - !Sub arn:${AWS::Partition}:bedrock:us-east-1::foundation-model/amazon.nova-micro-v1:0
+                  - !Sub arn:${AWS::Partition}:bedrock:us-east-2::foundation-model/amazon.nova-micro-v1:0
+                  - !Sub arn:${AWS::Partition}:bedrock:us-west-2::foundation-model/amazon.nova-micro-v1:0
+                Condition:
+                  StringEquals:
+                    bedrock:GuardrailIdentifier: !Sub arn:${AWS::Partition}:bedrock:${AWS::Region}:${AWS::AccountId}:guardrail/${GuardrailId}:${GuardrailVersion}
+                    bedrock:InferenceProfileArn: !Sub arn:${AWS::Partition}:bedrock:${AWS::Region}:${AWS::AccountId}:inference-profile/${BedrockModelId}
+              - Sid: DenyInferenceWithoutPinnedGuardrail
+                Effect: Deny
+                Action:
+                  - bedrock:InvokeModel
+                  - bedrock:InvokeModelWithResponseStream
+                Resource:
+                  - !Sub arn:${AWS::Partition}:bedrock:${AWS::Region}:${AWS::AccountId}:inference-profile/${BedrockModelId}
+                  - !Sub arn:${AWS::Partition}:bedrock:us-east-1::foundation-model/amazon.nova-micro-v1:0
+                  - !Sub arn:${AWS::Partition}:bedrock:us-east-2::foundation-model/amazon.nova-micro-v1:0
+                  - !Sub arn:${AWS::Partition}:bedrock:us-west-2::foundation-model/amazon.nova-micro-v1:0
+                Condition:
+                  StringNotEquals:
+                    bedrock:GuardrailIdentifier: !Sub arn:${AWS::Partition}:bedrock:${AWS::Region}:${AWS::AccountId}:guardrail/${GuardrailId}:${GuardrailVersion}
+
+  SecureSupportAgent:
+    Type: AWS::Serverless::Function
+    DependsOn:
+      - AgentLogGroup
+    Properties:
+      FunctionName: secure-support-agent-demo-agent
+      Description: Read-only synthetic ticket assistant protected by a pinned Bedrock Guardrail.
+      CodeUri: .
+      Handler: lambda_function.lambda_handler
+      Runtime: python3.11
+      Role: !GetAtt AgentExecutionRole.Arn
+      MemorySize: 128
+      Timeout: 20
+      ReservedConcurrentExecutions: 1
+      Environment:
+        Variables:
+          BEDROCK_MODEL_ID: !Ref BedrockModelId
+          BEDROCK_GUARDRAIL_ID: !Ref GuardrailId
+          BEDROCK_GUARDRAIL_VERSION: !Ref GuardrailVersion
+          TICKETS_TABLE_NAME: !Ref TicketsTableName
+
+Outputs:
+  FunctionName:
+    Value: !Ref SecureSupportAgent
+  FunctionArn:
+    Value: !GetAtt SecureSupportAgent.Arn
+  TicketsTableName:
+    Value: !Ref TicketsTable
+  GuardrailIdentifier:
+    Value: !Ref GuardrailId
+  GuardrailVersion:
+    Value: !Ref GuardrailVersion

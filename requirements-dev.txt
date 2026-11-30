@@ -1,0 +1,3 @@
+-r requirements.txt
+cfn-lint>=1,<2
+ruff>=0.14,<1
