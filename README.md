@@ -86,22 +86,24 @@ Prerequisites: an AWS account you control, AWS CLI configured with a non-root id
 
 2. Verify the Guardrail is ready and note its ID and published version in the Bedrock console. Do not pass an API key or AWS secret through the template.
 
-3. Validate and build:
+3. If an empty `SupportTickets` table already exists, check that it has on-demand billing and use `CreateTicketsTable=false` in the deployment command below. Otherwise, leave the parameter at its default and the stack creates the table using on-demand billing. Never select "Increase warm throughput" for this demo.
+
+4. Validate and build:
 
    ```powershell
    sam validate --lint --template-file template.yaml
    sam build --template-file template.yaml
    ```
 
-4. Deploy the stack. Replace `YOUR_GUARDRAIL_ID` with the Guardrail ID from the console:
+5. Deploy the stack. Replace `YOUR_GUARDRAIL_ID` with the Guardrail ID from the console. For a fresh account, remove the `CreateTicketsTable` override so the stack creates and owns the table:
 
    ```powershell
-   sam deploy --guided --region us-east-1 --capabilities CAPABILITY_NAMED_IAM --parameter-overrides ParameterKey=GuardrailId,ParameterValue=YOUR_GUARDRAIL_ID ParameterKey=GuardrailVersion,ParameterValue=1
+   sam deploy --guided --region us-east-1 --capabilities CAPABILITY_NAMED_IAM --parameter-overrides ParameterKey=CreateTicketsTable,ParameterValue=false ParameterKey=TicketsTableName,ParameterValue=SupportTickets ParameterKey=GuardrailId,ParameterValue=YOUR_GUARDRAIL_ID ParameterKey=GuardrailVersion,ParameterValue=1
    ```
 
    Use `secure-support-agent-demo` as the stack name when prompted. The template enforces `us-east-1` and pins the supported model to `us.amazon.nova-micro-v1:0`.
 
-5. Add one **synthetic** ticket to the deployed `SupportTickets` table using DynamoDB's Explore table items page:
+6. Add one **synthetic** ticket to the `SupportTickets` table using DynamoDB's Explore table items page:
 
    ```json
    {
@@ -111,7 +113,7 @@ Prerequisites: an AWS account you control, AWS CLI configured with a non-root id
    }
    ```
 
-6. Only after reviewing cost exposure, invoke the Lambda once with a test event:
+7. Only after reviewing cost exposure, invoke the Lambda once with a test event:
 
    ```powershell
    aws lambda invoke --function-name secure-support-agent-demo-agent --region us-east-1 --cli-binary-format raw-in-base64-out --payload '{"question":"What is the status of ticket T-1001?"}' response.json
@@ -122,13 +124,13 @@ Prerequisites: an AWS account you control, AWS CLI configured with a non-root id
 
 ## Remove demo resources
 
-To delete the stack and its Lambda, IAM role, demo table/data, and log group:
+To delete the stack and its Lambda, IAM role, and log group:
 
 ```powershell
 sam delete --stack-name secure-support-agent-demo --region us-east-1
 ```
 
-The separately created Bedrock Guardrail is not owned by this stack and will remain. Review whether you still need it and delete it separately in the Bedrock console. Confirm that the CloudFormation stack no longer exists after cleanup. AWS billing data can take time to appear.
+When `CreateTicketsTable=true`, the stack also deletes the demo table and its data. When `CreateTicketsTable=false`, the table was created separately and remains; delete it from DynamoDB only after confirming it contains no data you need. The separately created Bedrock Guardrail is not owned by this stack and will remain. Review whether you still need it and delete it separately in the Bedrock console. Confirm that the CloudFormation stack no longer exists after cleanup. AWS billing data can take time to appear.
 
 ## Interview walkthrough
 

@@ -10,6 +10,13 @@ Rules:
         AssertDescription: This demo uses a Guardrail configured in us-east-1.
 
 Parameters:
+  CreateTicketsTable:
+    Type: String
+    Default: "true"
+    AllowedValues:
+      - "true"
+      - "false"
+    Description: Set false only when SupportTickets already exists in this account and region.
   TicketsTableName:
     Type: String
     Default: SupportTickets
@@ -31,9 +38,13 @@ Parameters:
     AllowedPattern: "^[0-9]+$"
     Description: Published Guardrail version; do not use DRAFT for a deployed demo.
 
+Conditions:
+  ShouldCreateTicketsTable: !Equals [!Ref CreateTicketsTable, "true"]
+
 Resources:
   TicketsTable:
     Type: AWS::DynamoDB::Table
+    Condition: ShouldCreateTicketsTable
     DeletionPolicy: Delete
     UpdateReplacePolicy: Delete
     Properties:
@@ -75,7 +86,10 @@ Resources:
                 Effect: Allow
                 Action:
                   - dynamodb:GetItem
-                Resource: !GetAtt TicketsTable.Arn
+                Resource: !If
+                  - ShouldCreateTicketsTable
+                  - !GetAtt TicketsTable.Arn
+                  - !Sub arn:${AWS::Partition}:dynamodb:${AWS::Region}:${AWS::AccountId}:table/${TicketsTableName}
               - Sid: WriteOnlyToFunctionLogGroup
                 Effect: Allow
                 Action:
@@ -143,7 +157,7 @@ Outputs:
   FunctionArn:
     Value: !GetAtt SecureSupportAgent.Arn
   TicketsTableName:
-    Value: !Ref TicketsTable
+    Value: !Ref TicketsTableName
   GuardrailIdentifier:
     Value: !Ref GuardrailId
   GuardrailVersion:
