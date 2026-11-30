@@ -48,6 +48,7 @@ Metadata-only audit events -> CloudWatch Logs (7-day retention)
 | `lambda_function.py` | AWS Lambda handler; model call, deterministic tool authorization, DynamoDB lookup, and audit events |
 | `tests/test_lambda_function.py` | AWS-handler tests with mocked Bedrock and DynamoDB clients |
 | `template.yaml` | SAM template for the Lambda, dedicated IAM role, on-demand table, and short-retention log group |
+| `cloudformation-console.yaml` | Console deployment alternative using an existing DynamoDB table |
 | `events/example-agent-events.jsonl` | Sanitized sample audit sequence |
 | `THREAT_MODEL.md` | Threats, controls, and residual risks |
 
@@ -121,6 +122,17 @@ Prerequisites: an AWS account you control, AWS CLI configured with a non-root id
    ```
 
    Then inspect the function's CloudWatch log group `/aws/lambda/secure-support-agent-demo-agent` for the request ID and event sequence. The model's interpretation and Guardrail behavior are probabilistic; the deterministic authorization boundary is tested independently in the unit suite.
+
+### Deploy from the CloudFormation console
+
+Use `cloudformation-console.yaml` when SAM CLI is unavailable. This template deploys the Lambda, its dedicated role, and a seven-day log group, but **uses and does not manage** an existing `SupportTickets` table. Before deploying, verify that the table has a `ticket_id` string partition key and on-demand billing; do not enable warm-throughput increases for this demo.
+
+1. In the AWS console, select `us-east-1`, open CloudFormation, and create a stack by uploading `cloudformation-console.yaml`.
+2. Set `GuardrailId` to the ID of your published Guardrail and `GuardrailVersion` to its published version. Leave `TicketsTableName` as `SupportTickets` if that is the table you verified.
+3. Acknowledge the named IAM role creation and submit the stack. Wait for `CREATE_COMPLETE`; confirm the Lambda function and log group in the stack resources.
+4. Do not run a Lambda test unless you accept possible Bedrock charges. A console test event would be `{"question":"What is the status of ticket T-1001?"}`; it invokes the live model.
+
+To clean up, delete the CloudFormation stack. Its Lambda, role, and log group are stack-managed; the existing DynamoDB table and separately managed Guardrail remain. A budget alert is not a spending cap, and AWS charges cannot be guaranteed to remain at zero.
 
 ## Remove demo resources
 
