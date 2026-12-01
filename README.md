@@ -51,6 +51,7 @@ Metadata-only audit events -> CloudWatch Logs (7-day retention)
 | `cloudformation-console.yaml` | Console deployment alternative using an existing DynamoDB table |
 | `events/example-agent-events.jsonl` | Sanitized sample audit sequence |
 | `THREAT_MODEL.md` | Threats, controls, and residual risks |
+| `docs/secure-support-agent-interview-guide.docx` | Beginner-friendly project walkthrough, presentation script, and numbered source appendices |
 
 ## Run locally (no AWS calls)
 
