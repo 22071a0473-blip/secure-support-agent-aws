@@ -63,13 +63,13 @@ Resources:
     Type: AWS::Logs::LogGroup
     DeletionPolicy: Delete
     Properties:
-      LogGroupName: /aws/lambda/secure-support-agent-demo-agent
+      LogGroupName: !Sub /aws/lambda/${AWS::StackName}-agent
       RetentionInDays: 7
 
   AgentExecutionRole:
     Type: AWS::IAM::Role
     Properties:
-      RoleName: !Sub secure-support-agent-demo-${AWS::AccountId}
+      RoleName: !Sub ${AWS::StackName}-${AWS::AccountId}
       AssumeRolePolicyDocument:
         Version: "2012-10-17"
         Statement:
@@ -95,7 +95,7 @@ Resources:
                 Action:
                   - logs:CreateLogStream
                   - logs:PutLogEvents
-                Resource: !Sub arn:${AWS::Partition}:logs:${AWS::Region}:${AWS::AccountId}:log-group:/aws/lambda/secure-support-agent-demo-agent:*
+                Resource: !Sub arn:${AWS::Partition}:logs:${AWS::Region}:${AWS::AccountId}:log-group:/aws/lambda/${AWS::StackName}-agent:*
               - Sid: InvokeConfiguredInferenceProfileWithPinnedGuardrail
                 Effect: Allow
                 Action:
@@ -135,7 +135,7 @@ Resources:
     DependsOn:
       - AgentLogGroup
     Properties:
-      FunctionName: secure-support-agent-demo-agent
+      FunctionName: !Sub ${AWS::StackName}-agent
       Description: Read-only synthetic ticket assistant protected by a pinned Bedrock Guardrail.
       CodeUri: .
       Handler: lambda_function.lambda_handler
@@ -143,7 +143,7 @@ Resources:
       Role: !GetAtt AgentExecutionRole.Arn
       MemorySize: 128
       Timeout: 20
-      ReservedConcurrentExecutions: 1
+      # Default-quota accounts must retain at least 10 unreserved executions.
       Environment:
         Variables:
           BEDROCK_MODEL_ID: !Ref BedrockModelId

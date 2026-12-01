@@ -102,7 +102,7 @@ Prerequisites: an AWS account you control, AWS CLI configured with a non-root id
    sam deploy --guided --region us-east-1 --capabilities CAPABILITY_NAMED_IAM --parameter-overrides ParameterKey=CreateTicketsTable,ParameterValue=false ParameterKey=TicketsTableName,ParameterValue=SupportTickets ParameterKey=GuardrailId,ParameterValue=YOUR_GUARDRAIL_ID ParameterKey=GuardrailVersion,ParameterValue=1
    ```
 
-   Use `secure-support-agent-demo` as the stack name when prompted. The template enforces `us-east-1` and pins the supported model to `us.amazon.nova-micro-v1:0`.
+   Use a unique stack name such as `secure-support-agent-live-v2` when prompted. The function, log group, and IAM role names derive from the stack name to avoid collisions. Reserved concurrency is left unset because this account requires a minimum pool of 10 unreserved executions. The template enforces `us-east-1` and pins the supported model to `us.amazon.nova-micro-v1:0`.
 
 6. Add one **synthetic** ticket to the `SupportTickets` table using DynamoDB's Explore table items page:
 
@@ -117,17 +117,17 @@ Prerequisites: an AWS account you control, AWS CLI configured with a non-root id
 7. Only after reviewing cost exposure, invoke the Lambda once with a test event:
 
    ```powershell
-   aws lambda invoke --function-name secure-support-agent-demo-agent --region us-east-1 --cli-binary-format raw-in-base64-out --payload '{"question":"What is the status of ticket T-1001?"}' response.json
+   aws lambda invoke --function-name secure-support-agent-live-v2-agent --region us-east-1 --cli-binary-format raw-in-base64-out --payload '{"question":"What is the status of ticket T-1001?"}' response.json
    Get-Content .\response.json
    ```
 
-   Then inspect the function's CloudWatch log group `/aws/lambda/secure-support-agent-demo-agent` for the request ID and event sequence. The model's interpretation and Guardrail behavior are probabilistic; the deterministic authorization boundary is tested independently in the unit suite.
+   Then inspect the function's CloudWatch log group `/aws/lambda/secure-support-agent-live-v2-agent` for the request ID and event sequence. The model's interpretation and Guardrail behavior are probabilistic; the deterministic authorization boundary is tested independently in the unit suite.
 
 ### Deploy from the CloudFormation console
 
 Use `cloudformation-console.yaml` when SAM CLI is unavailable. This template deploys the Lambda, its dedicated role, and a seven-day log group, but **uses and does not manage** an existing `SupportTickets` table. Before deploying, verify that the table has a `ticket_id` string partition key and on-demand billing; do not enable warm-throughput increases for this demo.
 
-1. In the AWS console, select `us-east-1`, open CloudFormation, and create a stack by uploading `cloudformation-console.yaml`.
+1. In the AWS console, select `us-east-1`, open CloudFormation, and create a stack by uploading `cloudformation-console.yaml`. Use a unique stack name such as `secure-support-agent-live-v2`; the function, log group, and IAM role names derive from this stack name.
 2. Set `GuardrailId` to the ID of your published Guardrail and `GuardrailVersion` to its published version. Leave `TicketsTableName` as `SupportTickets` if that is the table you verified.
 3. Acknowledge the named IAM role creation and submit the stack. Wait for `CREATE_COMPLETE`; confirm the Lambda function and log group in the stack resources.
 4. Do not run a Lambda test unless you accept possible Bedrock charges. A console test event would be `{"question":"What is the status of ticket T-1001?"}`; it invokes the live model.
@@ -139,7 +139,7 @@ To clean up, delete the CloudFormation stack. Its Lambda, role, and log group ar
 To delete the stack and its Lambda, IAM role, and log group:
 
 ```powershell
-sam delete --stack-name secure-support-agent-demo --region us-east-1
+sam delete --stack-name secure-support-agent-live-v2 --region us-east-1
 ```
 
 When `CreateTicketsTable=true`, the stack also deletes the demo table and its data. When `CreateTicketsTable=false`, the table was created separately and remains; delete it from DynamoDB only after confirming it contains no data you need. The separately created Bedrock Guardrail is not owned by this stack and will remain. Review whether you still need it and delete it separately in the Bedrock console. Confirm that the CloudFormation stack no longer exists after cleanup. AWS billing data can take time to appear.
