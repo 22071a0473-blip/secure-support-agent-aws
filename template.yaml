@@ -104,6 +104,15 @@ Resources:
                 Condition:
                   StringEquals:
                     bedrock:GuardrailIdentifier: !Sub arn:${AWS::Partition}:bedrock:${AWS::Region}:${AWS::AccountId}:guardrail/${GuardrailId}:${GuardrailVersion}
+              - Sid: ApplyGuardrailWithUSProfile
+                Effect: Allow
+                Action:
+                  - bedrock:ApplyGuardrail
+                Resource:
+                  - !Sub arn:${AWS::Partition}:bedrock:${AWS::Region}:${AWS::AccountId}:guardrail/${GuardrailId}
+                  - !Sub arn:${AWS::Partition}:bedrock:us-east-1:${AWS::AccountId}:guardrail-profile/us.guardrail.v1:0
+                  - !Sub arn:${AWS::Partition}:bedrock:us-east-2:${AWS::AccountId}:guardrail-profile/us.guardrail.v1:0
+                  - !Sub arn:${AWS::Partition}:bedrock:us-west-2:${AWS::AccountId}:guardrail-profile/us.guardrail.v1:0
               - Sid: InvokeOnlyUSProfileModelsWithPinnedGuardrail
                 Effect: Allow
                 Action:

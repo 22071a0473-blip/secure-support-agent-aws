@@ -47,6 +47,18 @@ class CloudFormationConsoleTests(unittest.TestCase):
     def test_inline_source_fits_cloudformation_limit_and_compiles(self) -> None:
         self.assertLessEqual(len(self.inline_source), 4096)
 
+    def test_deployment_templates_allow_cross_region_guardrail_application(self) -> None:
+        template_root = Path(__file__).parents[1]
+        for filename in ("cloudformation-console.yaml", "template.yaml"):
+            with self.subTest(template=filename):
+                template = (template_root / filename).read_text(encoding="utf-8")
+                self.assertIn("bedrock:ApplyGuardrail", template)
+                for region in ("us-east-1", "us-east-2", "us-west-2"):
+                    self.assertIn(
+                        f"bedrock:{region}:${{AWS::AccountId}}:guardrail-profile/us.guardrail.v1:0",
+                        template,
+                    )
+
     def test_rejects_invalid_tool_arguments_before_database_access(self) -> None:
         self.bedrock.converse.return_value = {
             "output": {
