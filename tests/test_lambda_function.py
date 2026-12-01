@@ -3,6 +3,8 @@ import unittest
 from dataclasses import dataclass
 from unittest.mock import Mock, patch
 
+from botocore.exceptions import ClientError
+
 import lambda_function
 
 
@@ -139,6 +141,30 @@ class LambdaFunctionTests(unittest.TestCase):
         self.assertIn("guardrailConfig", second_request)
         self.assertNotIn("toolConfig", second_request)
         self.assertNotIn("What is the status of ticket T-1001?", "\n".join(captured.output))
+
+    def test_client_error_message_is_audited_without_logging_request_content(self) -> None:
+        prompt = "private prompt content must not be logged"
+        error_message = "The request field is not valid."
+        lambda_function.bedrock.converse.side_effect = ClientError(
+            {
+                "Error": {"Code": "ValidationException", "Message": error_message},
+                "ResponseMetadata": {"HTTPStatusCode": 400},
+            },
+            "Converse",
+        )
+
+        with self.assertLogs(lambda_function.logger, level="INFO") as captured:
+            invocation = self.invoke({"question": prompt})
+
+        self.assertEqual(invocation.response["statusCode"], 502)
+        error_event = next(
+            json.loads(record.split(":", 2)[2])
+            for record in captured.output
+            if '"event":"aws_request"' in record
+        )
+        self.assertEqual(error_event["detail"], "ValidationException")
+        self.assertEqual(error_event["error_message"], error_message)
+        self.assertNotIn(prompt, "\n".join(captured.output))
 
 
 if __name__ == "__main__":

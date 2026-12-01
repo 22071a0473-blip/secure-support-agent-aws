@@ -52,18 +52,22 @@ TOOL_CONFIG = {
 }
 
 
-def audit(request_id: str, event: str, decision: str, detail: str) -> None:
-    logger.info(
-        json.dumps(
-            {
-                "request_id": request_id,
-                "event": event,
-                "decision": decision,
-                "detail": detail,
-            },
-            separators=(",", ":"),
-        )
-    )
+def audit(
+    request_id: str,
+    event: str,
+    decision: str,
+    detail: str,
+    error_message: str | None = None,
+) -> None:
+    entry = {
+        "request_id": request_id,
+        "event": event,
+        "decision": decision,
+        "detail": detail,
+    }
+    if error_message is not None:
+        entry["error_message"] = error_message
+    logger.info(json.dumps(entry, separators=(",", ":")))
 
 
 def model_request(messages: list[dict[str, Any]], include_tool: bool) -> dict[str, Any]:
@@ -208,6 +212,14 @@ def lambda_handler(event: Any, context: Any) -> dict[str, Any]:
         audit(request_id, "response_completed", "success", "model_answer")
         return response(200, {"requestId": request_id, "answer": answer or "I could not produce an answer."})
     except ClientError as error:
-        error_code = error.response.get("Error", {}).get("Code", "AWSClientError")
-        audit(request_id, "aws_request", "error", error_code)
+        aws_error = error.response.get("Error", {})
+        error_code = aws_error.get("Code", "AWSClientError")
+        error_message = aws_error.get("Message")
+        audit(
+            request_id,
+            "aws_request",
+            "error",
+            error_code,
+            error_message if isinstance(error_message, str) else None,
+        )
         return response(502, {"requestId": request_id, "error": "An upstream AWS request failed."})

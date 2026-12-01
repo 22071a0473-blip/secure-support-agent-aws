@@ -7,6 +7,8 @@ from pathlib import Path
 from types import ModuleType
 from unittest.mock import Mock, patch
 
+from botocore.exceptions import ClientError
+
 
 @dataclass(frozen=True)
 class Invocation:
@@ -136,6 +138,30 @@ class CloudFormationConsoleTests(unittest.TestCase):
         self.assertEqual(second_request["guardrailConfig"], expected_guardrail)
         self.assertIn("toolConfig", first_request)
         self.assertNotIn("toolConfig", second_request)
+
+    def test_inline_client_error_message_is_audited_without_request_content(self) -> None:
+        prompt = "private prompt content must not be logged"
+        error_message = "The request field is not valid."
+        self.bedrock.converse.side_effect = ClientError(
+            {
+                "Error": {"Code": "ValidationException", "Message": error_message},
+                "ResponseMetadata": {"HTTPStatusCode": 400},
+            },
+            "Converse",
+        )
+
+        with self.assertLogs(self.inline_module.log, level="INFO") as captured:
+            invocation = self.invoke(prompt)
+
+        self.assertEqual(invocation.response["statusCode"], 502)
+        error_event = next(
+            json.loads(record.split(":", 2)[2])
+            for record in captured.output
+            if '"event": "aws_request"' in record
+        )
+        self.assertEqual(error_event["detail"], "ValidationException")
+        self.assertEqual(error_event["error_message"], error_message)
+        self.assertNotIn(prompt, "\n".join(captured.output))
 
 
 if __name__ == "__main__":

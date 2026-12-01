@@ -1,16 +1,16 @@
-# Secure Support Agent on AWS
+# My Secure Support Agent on AWS
 
-An interview-sized reference project showing how to secure a read-only AI support agent with separate content, tool-authorization, identity, and audit controls. It includes a deterministic local simulator for no-cloud testing and an AWS SAM implementation using Amazon Bedrock Guardrails, Lambda, DynamoDB, IAM, and CloudWatch Logs.
+I built this project to demonstrate how I secure a read-only AI support agent with separate content, tool-authorization, identity, and audit controls. It includes a deterministic local simulator for no-cloud testing and an AWS SAM implementation using Amazon Bedrock Guardrails, Lambda, DynamoDB, IAM, and CloudWatch Logs.
 
 > **Cost warning:** AWS spending cannot be hard-capped by this project. Bedrock model calls can incur charges, and AWS prices and free-tier eligibility vary. A budget sends alerts; it does not stop usage. Deploy only in an account you control, review current pricing, and delete the stack when finished. Do not invoke the live model until you are comfortable with the possible charge.
 
-## What this demonstrates
+## What I wanted to demonstrate
 
-- **Content controls:** every Bedrock Converse request pins a published Guardrail ID and version.
-- **Tool authorization:** Lambda accepts only one `get_ticket` tool call with exactly one validated `ticket_id`; it never executes model-proposed write, shell, or arbitrary AWS actions.
+- **Content controls:** I pin every Bedrock Converse request to a published Guardrail ID and version.
+- **Tool authorization:** my Lambda accepts only one `get_ticket` tool call with exactly one validated `ticket_id`; it never executes model-proposed write, shell, or arbitrary AWS actions.
 - **Least privilege:** the generated execution role can read one DynamoDB table, write to this function's log group, and invoke the configured Nova Micro inference profile and its US-region backing models only with the pinned Guardrail.
-- **Inspectable and traceable:** structured audit events record the request ID, tool proposal/decision, execution result, and completion without logging prompts or ticket content.
-- **Bounded demo resources:** the SAM stack creates one on-demand synthetic-ticket table, a Lambda with reserved concurrency of one, and a log group with seven-day retention. The table and log group are deleted with the stack.
+- **Inspectable and traceable:** I emit structured audit events for the request ID, tool proposal/decision, execution result, and completion without logging prompts or ticket content. AWS client errors include the service-provided error message for diagnosis.
+- **Bounded demo resources:** my SAM stack creates one on-demand synthetic-ticket table, a Lambda with reserved concurrency of one, and a log group with seven-day retention. The table and log group are deleted with the stack.
 
 Bedrock Guardrails filter content; they do not authorize tools. Application policy authorizes tools; IAM constrains cloud access; audit events make the control path inspectable. None of these layers replaces the others.
 
@@ -144,16 +144,16 @@ sam delete --stack-name secure-support-agent-live-v2 --region us-east-1
 
 When `CreateTicketsTable=true`, the stack also deletes the demo table and its data. When `CreateTicketsTable=false`, the table was created separately and remains; delete it from DynamoDB only after confirming it contains no data you need. The separately created Bedrock Guardrail is not owned by this stack and will remain. Review whether you still need it and delete it separately in the Bedrock console. Confirm that the CloudFormation stack no longer exists after cleanup. AWS billing data can take time to appear.
 
-## Interview walkthrough
+## How I present this project
 
-Explain the controls in this order:
+I start with the problem: a language model can suggest actions, but it should not be trusted to authorize them. I separate the controls so each has one job:
 
-1. **Guardrail filters content** on both model calls.
-2. **Application policy authorizes tools** by name and exact argument shape before any AWS tool runs.
-3. **IAM limits AWS access** to one table's `GetItem`, the function's log group, and the pinned model/Guardrail.
-4. **Audit events show the path** without recording prompts or ticket data.
+1. **Bedrock Guardrails filter content** on both model calls.
+2. **My application policy authorizes tools** by name and exact argument shape before any AWS tool runs.
+3. **IAM limits the function's AWS access** to one table's `GetItem`, its log group, and the pinned model/Guardrail.
+4. **Structured audit events show the path** without recording prompts or ticket data. When AWS rejects a request, I log its service error code and message to help diagnose the failure without logging the user's request.
 
-Use the local tests to demonstrate deterministic deny cases. Use the AWS version to demonstrate a live Guardrail-protected read-only lookup only if AWS costs are acceptable.
+I use the local tests to demonstrate deterministic deny cases without AWS credentials or model charges. A live Guardrail-protected lookup is optional and can incur AWS charges, so I only run it in an account I control after reviewing the cost and cleaning up the demo resources afterward.
 
 ## Reference and scope
 
