@@ -13,7 +13,7 @@ logger.setLevel(logging.INFO)
 
 TICKET_ID_PATTERN = re.compile(r"T-\d{4}\Z")
 GUARDRAIL_ID_PATTERN = re.compile(r"[a-z0-9]+\Z")
-GUARDRAIL_VERSION_PATTERN = re.compile(r"[1-9]\d*\Z")
+GUARDRAIL_VERSION_PATTERN = re.compile(r"[1-9][0-9]*\Z")
 MAX_QUESTION_LENGTH = 1000
 MODEL_ID = os.environ.get("BEDROCK_MODEL_ID", "us.amazon.nova-micro-v1:0")
 GUARDRAIL_ID = os.environ.get("BEDROCK_GUARDRAIL_ID", "")
