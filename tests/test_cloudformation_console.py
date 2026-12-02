@@ -62,12 +62,27 @@ class CloudFormationConsoleTests(unittest.TestCase):
         template = (Path(__file__).parents[1] / "cloudformation-console.yaml").read_text(encoding="utf-8")
         self.assertIn("Pre-deployment requirement", template)
         self.assertNotIn("TicketsTablePrecondition", template)
+        self.assertNotIn("cfnresponse", template)
         self.assertIn("ticket_id", template)
 
     def test_invalid_question_returns_400(self) -> None:
         invocation = self.inline_module.lambda_handler({"question": " "}, self.context)
         self.assertEqual(invocation["statusCode"], 400)
         self.bedrock.converse.assert_not_called()
+        self.dynamodb.get_item.assert_not_called()
+
+    def test_empty_model_message_and_non_dict_blocks_are_safe(self) -> None:
+        for message, expected_answer in (
+            ({}, "No answer"),
+            ({"content": [None, "non-dict block", {"text": "Safe answer"}]}, "Safe answer"),
+        ):
+            with self.subTest(message=message):
+                self.bedrock.converse.return_value = {"output": {"message": message}}
+                invocation = self.invoke("What is the status?")
+
+                self.assertEqual(invocation.response["statusCode"], 200)
+                self.assertEqual(invocation.body["answer"], expected_answer)
+
         self.dynamodb.get_item.assert_not_called()
 
     def test_rejects_invalid_tool_arguments_before_database_access(self) -> None:

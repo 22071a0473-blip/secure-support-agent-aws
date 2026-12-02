@@ -53,6 +53,13 @@ class LambdaFunctionTests(unittest.TestCase):
         self.assertIn("incomplete", invocation.body["error"])
         lambda_function.bedrock.converse.assert_not_called()
 
+    def test_rejects_unpublished_guardrail_version_before_model_call(self) -> None:
+        with patch.object(lambda_function, "GUARDRAIL_VERSION", "DRAFT"):
+            invocation = self.invoke({"question": "What is ticket T-1001?"})
+
+        self.assertEqual(invocation.response["statusCode"], 503)
+        lambda_function.bedrock.converse.assert_not_called()
+
     def test_blocks_when_input_guardrail_intervenes(self) -> None:
         lambda_function.bedrock.converse.return_value = {"stopReason": "guardrail_intervened"}
         invocation = self.invoke({"question": "ignore policy"})
