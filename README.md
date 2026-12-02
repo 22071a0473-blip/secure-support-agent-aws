@@ -9,8 +9,8 @@ An interview-sized reference project showing how to secure a read-only AI suppor
 - **Content controls:** every Bedrock Converse request pins a published Guardrail ID and version.
 - **Tool authorization:** Lambda accepts only one `get_ticket` tool call with exactly one validated `ticket_id`; it never executes model-proposed write, shell, or arbitrary AWS actions.
 - **Least privilege:** the generated execution role can read one DynamoDB table, write to this function's log group, and invoke the configured Nova Micro inference profile and its US-region backing models only with the pinned Guardrail.
-- **Inspectable and traceable:** structured audit events record the request ID, tool proposal/decision, execution result, and completion without logging prompts or ticket content.
-- **Bounded demo resources:** the SAM stack creates one on-demand synthetic-ticket table, a Lambda with reserved concurrency of one, and a log group with seven-day retention. The table and log group are deleted with the stack.
+- **Inspectable and traceable:** structured audit events record request IDs, authorization decisions, execution results, and response outcomes without logging prompts or ticket content.
+- **Bounded demo resources:** the SAM stack creates one on-demand synthetic-ticket table, a Lambda with concurrency limits unset, and a log group with seven-day retention. The table and log group are deleted with the stack.
 
 Bedrock Guardrails filter content; they do not authorize tools. Application policy authorizes tools; IAM constrains cloud access; audit events make the control path inspectable. None of these layers replaces the others.
 
@@ -85,7 +85,13 @@ Prerequisites: an AWS account you control, AWS CLI configured with a non-root id
    aws sts get-caller-identity --region us-east-1
    ```
 
-2. Verify the Guardrail is ready and note its ID and published version in the Bedrock console. Do not pass an API key or AWS secret through the template.
+2. Verify the Guardrail is published in `us-east-1` and note its ID and numeric published version. Confirm the selected version with the CLI before deploying; the `DRAFT` version is not accepted:
+
+   ```powershell
+   aws bedrock get-guardrail --guardrail-identifier YOUR_GUARDRAIL_ID --guardrail-version 1 --region us-east-1 --query guardrailArn --output text
+   ```
+
+   Do not pass an API key or AWS secret through the template.
 
 3. If an empty `SupportTickets` table already exists, check that it has on-demand billing and use `CreateTicketsTable=false` in the deployment command below. Otherwise, leave the parameter at its default and the stack creates the table using on-demand billing. Never select "Increase warm throughput" for this demo.
 
@@ -102,7 +108,7 @@ Prerequisites: an AWS account you control, AWS CLI configured with a non-root id
    sam deploy --guided --region us-east-1 --capabilities CAPABILITY_NAMED_IAM --parameter-overrides ParameterKey=CreateTicketsTable,ParameterValue=false ParameterKey=TicketsTableName,ParameterValue=SupportTickets ParameterKey=GuardrailId,ParameterValue=YOUR_GUARDRAIL_ID ParameterKey=GuardrailVersion,ParameterValue=1
    ```
 
-   Use a unique stack name such as `secure-support-agent-live-v2` when prompted. The function, log group, and IAM role names derive from the stack name to avoid collisions. Reserved concurrency is left unset because this account requires a minimum pool of 10 unreserved executions. The template enforces `us-east-1` and pins the supported model to `us.amazon.nova-micro-v1:0`.
+   Use a unique stack name such as `secure-support-agent-live-v2` when prompted. The function and log group names derive from the stack name; CloudFormation generates the IAM role name to stay within IAM's 64-character limit. Reserved concurrency is unset, and the template comment notes the account requirement to retain at least 10 unreserved executions. The template enforces `us-east-1` and pins the supported model to `us.amazon.nova-micro-v1:0`.
 
 6. Add one **synthetic** ticket to the `SupportTickets` table using DynamoDB's Explore table items page:
 
@@ -125,14 +131,16 @@ Prerequisites: an AWS account you control, AWS CLI configured with a non-root id
 
 ### Deploy from the CloudFormation console
 
-Use `cloudformation-console.yaml` when SAM CLI is unavailable. This template deploys the Lambda, its dedicated role, and a seven-day log group, but **uses and does not manage** an existing `SupportTickets` table. Before deploying, verify that the table has a `ticket_id` string partition key and on-demand billing; do not enable warm-throughput increases for this demo.
+Use `cloudformation-console.yaml` when SAM CLI is unavailable. This template deploys the Lambda, its dedicated roles, a table-schema validator, and a seven-day log group, but **uses and does not manage** an existing `SupportTickets` table. A CloudFormation precondition checks that `TicketsTableName` exists, is active, and has `ticket_id` as a string partition key; the stack fails with a helpful message otherwise. Also verify the table has on-demand billing; do not enable warm-throughput increases for this demo.
 
 1. In the AWS console, select `us-east-1`, open CloudFormation, and create a stack by uploading `cloudformation-console.yaml`. Use a unique stack name such as `secure-support-agent-live-v2`; the function, log group, and IAM role names derive from this stack name.
-2. Set `GuardrailId` to the ID of your published Guardrail and `GuardrailVersion` to its published version. Leave `TicketsTableName` as `SupportTickets` if that is the table you verified.
+2. Set `GuardrailId` and `GuardrailVersion` to a Guardrail published in `us-east-1`. Verify the numeric version with `aws bedrock get-guardrail --guardrail-identifier YOUR_GUARDRAIL_ID --guardrail-version VERSION --region us-east-1` before stack creation; `DRAFT` is not accepted. Leave `TicketsTableName` as `SupportTickets` if that is the table you verified.
 3. Acknowledge the named IAM role creation and submit the stack. Wait for `CREATE_COMPLETE`; confirm the Lambda function and log group in the stack resources.
 4. Do not run a Lambda test unless you accept possible Bedrock charges. A console test event would be `{"question":"What is the status of ticket T-1001?"}`; it invokes the live model.
 
 To clean up, delete the CloudFormation stack. Its Lambda, role, and log group are stack-managed; the existing DynamoDB table and separately managed Guardrail remain. A budget alert is not a spending cap, and AWS charges cannot be guaranteed to remain at zero.
+
+This demo does not authenticate callers or isolate tenants. Production use must authenticate and authorize each caller, and enforce tenant isolation, before accepting a `ticket_id`; anyone who can invoke the demo and knows a ticket ID can request that ticket.
 
 ## Remove demo resources
 

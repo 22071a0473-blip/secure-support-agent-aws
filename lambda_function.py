@@ -12,10 +12,12 @@ logger = logging.getLogger()
 logger.setLevel(logging.INFO)
 
 TICKET_ID_PATTERN = re.compile(r"T-\d{4}\Z")
+GUARDRAIL_ID_PATTERN = re.compile(r"[a-z0-9]+\Z")
+GUARDRAIL_VERSION_PATTERN = re.compile(r"[1-9]\d*\Z")
 MAX_QUESTION_LENGTH = 1000
 MODEL_ID = os.environ.get("BEDROCK_MODEL_ID", "us.amazon.nova-micro-v1:0")
 GUARDRAIL_ID = os.environ.get("BEDROCK_GUARDRAIL_ID", "")
-GUARDRAIL_VERSION = os.environ.get("BEDROCK_GUARDRAIL_VERSION", "1")
+GUARDRAIL_VERSION = os.environ.get("BEDROCK_GUARDRAIL_VERSION", "")
 TABLE_NAME = os.environ.get("TICKETS_TABLE_NAME", "SupportTickets")
 REGION = os.environ.get("AWS_REGION", "us-east-1")
 
@@ -145,8 +147,11 @@ def lambda_handler(event: Any, context: Any) -> dict[str, Any]:
     if not isinstance(question, str) or not question.strip() or len(question) > MAX_QUESTION_LENGTH:
         audit(request_id, "request_validation", "deny", "invalid_question")
         return response(400, {"error": "Provide a non-empty question no longer than 1000 characters."})
-    if not GUARDRAIL_ID or not GUARDRAIL_VERSION:
-        audit(request_id, "configuration_validation", "error", "guardrail_configuration_missing")
+    if (
+        GUARDRAIL_ID_PATTERN.fullmatch(GUARDRAIL_ID) is None
+        or GUARDRAIL_VERSION_PATTERN.fullmatch(GUARDRAIL_VERSION) is None
+    ):
+        audit(request_id, "configuration_validation", "error", "guardrail_configuration_invalid")
         return response(503, {"requestId": request_id, "error": "Agent security configuration is incomplete."})
 
     try:
@@ -172,13 +177,13 @@ def lambda_handler(event: Any, context: Any) -> dict[str, Any]:
         audit(request_id, "tool_proposed", "pending", "get_ticket" if len(tool_uses) == 1 else "multiple_tools")
         if len(tool_uses) != 1:
             audit(request_id, "tool_authorization", "deny", "multiple_tool_requests")
-            return response(200, {"requestId": request_id, "answer": "That action is not allowed."})
+            return response(403, {"requestId": request_id, "answer": "That action is not allowed."})
 
         tool_use = tool_uses[0]
         ticket_id = authorized_ticket_id(tool_use)
         if ticket_id is None:
             audit(request_id, "tool_authorization", "deny", "tool_or_arguments_not_allowlisted")
-            return response(200, {"requestId": request_id, "answer": "That action is not allowed."})
+            return response(403, {"requestId": request_id, "answer": "That action is not allowed."})
 
         audit(request_id, "tool_authorization", "allow", "get_ticket")
         ticket = get_ticket(ticket_id)
@@ -211,3 +216,6 @@ def lambda_handler(event: Any, context: Any) -> dict[str, Any]:
         error_code = error.response.get("Error", {}).get("Code", "AWSClientError")
         audit(request_id, "aws_request", "error", error_code)
         return response(502, {"requestId": request_id, "error": "An upstream AWS request failed."})
+    except Exception as error:
+        audit(request_id, "application_error", "error", type(error).__name__)
+        return response(500, {"requestId": request_id, "error": "The request could not be completed."})

@@ -18,7 +18,8 @@ class CloudFormationConsoleTests(unittest.TestCase):
     def setUp(self) -> None:
         template_path = Path(__file__).parents[1] / "cloudformation-console.yaml"
         template = template_path.read_text(encoding="utf-8")
-        code = template.split("        ZipFile: |\n", 1)[1].split("\nOutputs:", 1)[0]
+        function_template = template.split("  SecureSupportAgent:\n", 1)[1]
+        code = function_template.split("        ZipFile: |\n", 1)[1].split("\nOutputs:", 1)[0]
         self.inline_source = textwrap.dedent(
             "\n".join(line[10:] if line.startswith("          ") else line for line in code.splitlines())
         )
@@ -31,7 +32,7 @@ class CloudFormationConsoleTests(unittest.TestCase):
             os.environ,
             {
                 "BEDROCK_MODEL_ID": "model-test",
-                "BEDROCK_GUARDRAIL_ID": "guardrail-test",
+                "BEDROCK_GUARDRAIL_ID": "guardrailtest",
                 "BEDROCK_GUARDRAIL_VERSION": "1",
                 "TICKETS_TABLE_NAME": "SupportTickets",
             },
@@ -45,19 +46,29 @@ class CloudFormationConsoleTests(unittest.TestCase):
         return Invocation(response, json.loads(response["body"]))
 
     def test_inline_source_fits_cloudformation_limit_and_compiles(self) -> None:
-        self.assertLessEqual(len(self.inline_source), 4096)
+        self.assertLessEqual(len(self.inline_source.encode("utf-8")), 3500)
 
-    def test_deployment_templates_allow_cross_region_guardrail_application(self) -> None:
+    def test_deployment_templates_restrict_inference_to_pinned_guardrail(self) -> None:
         template_root = Path(__file__).parents[1]
         for filename in ("cloudformation-console.yaml", "template.yaml"):
             with self.subTest(template=filename):
                 template = (template_root / filename).read_text(encoding="utf-8")
-                self.assertIn("bedrock:ApplyGuardrail", template)
-                for region in ("us-east-1", "us-east-2", "us-west-2"):
-                    self.assertIn(
-                        f"bedrock:{region}:${{AWS::AccountId}}:guardrail-profile/us.guardrail.v1:0",
-                        template,
-                    )
+                self.assertNotIn("bedrock:ApplyGuardrail", template)
+                self.assertIn("InvokeModel", template)
+                self.assertIn("DenyInferenceWithoutPinnedGuardrail", template)
+                self.assertNotIn("RoleName:", template)
+
+    def test_console_stack_validates_existing_table_schema(self) -> None:
+        template = (Path(__file__).parents[1] / "cloudformation-console.yaml").read_text(encoding="utf-8")
+        self.assertIn("TicketsTablePrecondition", template)
+        self.assertIn("dynamodb:DescribeTable", template)
+        self.assertIn("ticket_id", template)
+
+    def test_invalid_question_returns_400(self) -> None:
+        invocation = self.inline_module.lambda_handler({"question": " "}, self.context)
+        self.assertEqual(invocation["statusCode"], 400)
+        self.bedrock.converse.assert_not_called()
+        self.dynamodb.get_item.assert_not_called()
 
     def test_rejects_invalid_tool_arguments_before_database_access(self) -> None:
         self.bedrock.converse.return_value = {
@@ -78,7 +89,7 @@ class CloudFormationConsoleTests(unittest.TestCase):
 
         invocation = self.invoke("Look up the ticket")
 
-        self.assertEqual(invocation.response["statusCode"], 200)
+        self.assertEqual(invocation.response["statusCode"], 403)
         self.assertIn("not allowed", invocation.body["answer"])
         self.dynamodb.get_item.assert_not_called()
 
@@ -131,7 +142,7 @@ class CloudFormationConsoleTests(unittest.TestCase):
         self.dynamodb.get_item.assert_called_once()
         first_request = self.bedrock.converse.call_args_list[0].kwargs
         second_request = self.bedrock.converse.call_args_list[1].kwargs
-        expected_guardrail = {"guardrailIdentifier": "guardrail-test", "guardrailVersion": "1"}
+        expected_guardrail = {"guardrailIdentifier": "guardrailtest", "guardrailVersion": "1"}
         self.assertEqual(first_request["guardrailConfig"], expected_guardrail)
         self.assertEqual(second_request["guardrailConfig"], expected_guardrail)
         self.assertIn("toolConfig", first_request)
