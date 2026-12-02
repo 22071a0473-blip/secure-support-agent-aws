@@ -58,10 +58,10 @@ class CloudFormationConsoleTests(unittest.TestCase):
                 self.assertIn("DenyInferenceWithoutPinnedGuardrail", template)
                 self.assertNotIn("RoleName:", template)
 
-    def test_console_stack_validates_existing_table_schema(self) -> None:
+    def test_console_stack_documents_existing_table_precondition(self) -> None:
         template = (Path(__file__).parents[1] / "cloudformation-console.yaml").read_text(encoding="utf-8")
-        self.assertIn("TicketsTablePrecondition", template)
-        self.assertIn("dynamodb:DescribeTable", template)
+        self.assertIn("Pre-deployment requirement", template)
+        self.assertNotIn("TicketsTablePrecondition", template)
         self.assertIn("ticket_id", template)
 
     def test_invalid_question_returns_400(self) -> None:

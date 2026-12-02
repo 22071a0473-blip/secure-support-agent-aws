@@ -131,7 +131,20 @@ Prerequisites: an AWS account you control, AWS CLI configured with a non-root id
 
 ### Deploy from the CloudFormation console
 
-Use `cloudformation-console.yaml` when SAM CLI is unavailable. This template deploys the Lambda, its dedicated roles, a table-schema validator, and a seven-day log group, but **uses and does not manage** an existing `SupportTickets` table. A CloudFormation precondition checks that `TicketsTableName` exists, is active, and has `ticket_id` as a string partition key; the stack fails with a helpful message otherwise. Also verify the table has on-demand billing; do not enable warm-throughput increases for this demo.
+Use `cloudformation-console.yaml` when SAM CLI is unavailable. This template deploys the Lambda, its dedicated role, and a seven-day log group, but **uses and does not manage** an existing `SupportTickets` table. Before creating the stack, verify the table exists, is active, and has `ticket_id` as a string partition key; the template cannot inspect an existing table's schema. Run this PowerShell pre-deployment check, replacing the table name if needed:
+
+```powershell
+$tableJson = aws dynamodb describe-table --table-name SupportTickets --region us-east-1 --output json
+if ($LASTEXITCODE -ne 0) { throw "TicketsTableName must identify an existing DynamoDB table." }
+$table = $tableJson | ConvertFrom-Json
+$partitionKey = $table.Table.KeySchema | Where-Object { $_.KeyType -eq "HASH" }
+$keyAttribute = $table.Table.AttributeDefinitions | Where-Object { $_.AttributeName -eq "ticket_id" }
+if ($table.Table.TableStatus -ne "ACTIVE" -or $partitionKey.AttributeName -ne "ticket_id" -or $keyAttribute.AttributeType -ne "S") {
+  throw "TicketsTableName must be an ACTIVE table with ticket_id as its string partition key."
+}
+```
+
+Also verify the table has on-demand billing; do not enable warm-throughput increases for this demo.
 
 1. In the AWS console, select `us-east-1`, open CloudFormation, and create a stack by uploading `cloudformation-console.yaml`. Use a unique stack name such as `secure-support-agent-live-v2`; the function, log group, and IAM role names derive from this stack name.
 2. Set `GuardrailId` and `GuardrailVersion` to a Guardrail published in `us-east-1`. Verify the numeric version with `aws bedrock get-guardrail --guardrail-identifier YOUR_GUARDRAIL_ID --guardrail-version VERSION --region us-east-1` before stack creation; `DRAFT` is not accepted. Leave `TicketsTableName` as `SupportTickets` if that is the table you verified.

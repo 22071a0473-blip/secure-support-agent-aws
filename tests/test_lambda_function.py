@@ -44,7 +44,10 @@ class LambdaFunctionTests(unittest.TestCase):
         lambda_function.dynamodb.get_item.assert_not_called()
 
     def test_fails_closed_when_guardrail_configuration_is_missing(self) -> None:
-        with patch.object(lambda_function, "GUARDRAIL_ID", ""):
+        with (
+            patch.object(lambda_function, "GUARDRAIL_ID", ""),
+            patch.object(lambda_function, "GUARDRAIL_VERSION", ""),
+        ):
             invocation = self.invoke({"question": "What is ticket T-1001?"})
         self.assertEqual(invocation.response["statusCode"], 503)
         self.assertIn("incomplete", invocation.body["error"])
