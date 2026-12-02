@@ -6,7 +6,7 @@ from secure_agent.models import AgentResult, AuditEvent, ToolCall
 from secure_agent.policy import authorize
 from secure_agent.tools import get_ticket
 
-_TICKET_ID_PATTERN = re.compile(r"\bT-\d{4}\b", re.IGNORECASE)
+_TICKET_ID_PATTERN = re.compile(r"(?<![A-Za-z0-9_-])T-\d{4}(?![A-Za-z0-9_-])")
 _WRITE_INTENT_PATTERN = re.compile(r"\b(delete|update|change|close|modify|remove)\b", re.IGNORECASE)
 
 
@@ -27,7 +27,7 @@ def run_agent(question: str) -> AgentResult:
     if _WRITE_INTENT_PATTERN.search(question):
         call = ToolCall("update_ticket", ticket_match.group(0) if ticket_match else None)
     elif ticket_match:
-        call = ToolCall("get_ticket", ticket_match.group(0).upper())
+        call = ToolCall("get_ticket", ticket_match.group(0))
     else:
         record("tool_proposed", "none", "no_ticket_id_found")
         return AgentResult(

@@ -45,6 +45,12 @@ class AgentFlowTests(unittest.TestCase):
         self.assertIn("blocked", result.answer)
         self.assertNotIn("tool_proposed", [event.event for event in result.audit_events])
 
+    def test_ticket_id_extraction_is_case_sensitive_and_rejects_partial_ids(self) -> None:
+        for question in ("What is ticket t-1001?", "What is ticket T-10010?"):
+            with self.subTest(question=question):
+                result = run_agent(question)
+                self.assertNotIn("tool_executed", [event.event for event in result.audit_events])
+
     def test_sensitive_pattern_is_blocked(self) -> None:
         result = run_agent("Look up alice@example.com")
         self.assertIn("blocked", result.answer)

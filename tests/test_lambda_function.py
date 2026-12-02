@@ -3,6 +3,8 @@ import unittest
 from dataclasses import dataclass
 from unittest.mock import Mock, patch
 
+from botocore.exceptions import ClientError
+
 import lambda_function
 
 
@@ -16,13 +18,16 @@ class LambdaFunctionTests(unittest.TestCase):
     def setUp(self) -> None:
         self.bedrock = patch.object(lambda_function, "bedrock", Mock())
         self.dynamodb = patch.object(lambda_function, "dynamodb", Mock())
-        self.guardrail_id = patch.object(lambda_function, "GUARDRAIL_ID", "guardrail-test")
+        self.guardrail_id = patch.object(lambda_function, "GUARDRAIL_ID", "guardrailtest")
+        self.guardrail_version = patch.object(lambda_function, "GUARDRAIL_VERSION", "1")
         self.bedrock.start()
         self.dynamodb.start()
         self.guardrail_id.start()
+        self.guardrail_version.start()
         self.addCleanup(self.bedrock.stop)
         self.addCleanup(self.dynamodb.stop)
         self.addCleanup(self.guardrail_id.stop)
+        self.addCleanup(self.guardrail_version.stop)
         self.context = Mock(aws_request_id="test-request-1")
 
     def invoke(self, event: object) -> LambdaInvocation:
@@ -30,9 +35,11 @@ class LambdaFunctionTests(unittest.TestCase):
         return LambdaInvocation(result, json.loads(result["body"]))
 
     def test_rejects_bad_event_without_calling_aws(self) -> None:
-        invocation = self.invoke({"question": " "})
-        self.assertEqual(invocation.response["statusCode"], 400)
-        self.assertIn("error", invocation.body)
+        for event in ({"question": " "}, {}, None):
+            with self.subTest(event=event):
+                invocation = self.invoke(event)
+                self.assertEqual(invocation.response["statusCode"], 400)
+                self.assertIn("error", invocation.body)
         lambda_function.bedrock.converse.assert_not_called()
         lambda_function.dynamodb.get_item.assert_not_called()
 
@@ -68,7 +75,7 @@ class LambdaFunctionTests(unittest.TestCase):
             },
         }
         invocation = self.invoke({"question": "Delete ticket T-1001"})
-        self.assertEqual(invocation.response["statusCode"], 200)
+        self.assertEqual(invocation.response["statusCode"], 403)
         self.assertIn("not allowed", invocation.body["answer"])
         lambda_function.dynamodb.get_item.assert_not_called()
         lambda_function.bedrock.converse.assert_called_once()
@@ -91,8 +98,30 @@ class LambdaFunctionTests(unittest.TestCase):
             },
         }
         invocation = self.invoke({"question": "What is ticket T-1001?"})
+        self.assertEqual(invocation.response["statusCode"], 403)
         self.assertIn("not allowed", invocation.body["answer"])
         lambda_function.dynamodb.get_item.assert_not_called()
+
+    def test_upstream_and_unexpected_errors_are_audited_without_leaking_details(self) -> None:
+        lambda_function.bedrock.converse.side_effect = RuntimeError("sensitive internal detail")
+
+        with self.assertLogs(lambda_function.logger, level="INFO") as captured:
+            invocation = self.invoke({"question": "What is ticket T-1001?"})
+
+        self.assertEqual(invocation.response["statusCode"], 500)
+        self.assertNotIn("sensitive internal detail", invocation.body["error"])
+        self.assertIn("RuntimeError", "\n".join(captured.output))
+
+    def test_upstream_aws_errors_return_502(self) -> None:
+        lambda_function.bedrock.converse.side_effect = ClientError(
+            {"Error": {"Code": "ThrottlingException", "Message": "sensitive upstream detail"}},
+            "Converse",
+        )
+
+        invocation = self.invoke({"question": "What is ticket T-1001?"})
+
+        self.assertEqual(invocation.response["statusCode"], 502)
+        self.assertNotIn("sensitive upstream detail", invocation.body["error"])
 
     def test_reads_one_ticket_then_sends_ticket_to_model_without_prompt_logs(self) -> None:
         lambda_function.bedrock.converse.side_effect = [

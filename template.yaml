@@ -35,8 +35,8 @@ Parameters:
   GuardrailVersion:
     Type: String
     Default: "1"
-    AllowedPattern: "^[0-9]+$"
-    Description: Published Guardrail version; do not use DRAFT for a deployed demo.
+    AllowedPattern: "^[1-9][0-9]*$"
+    Description: Published numeric Guardrail version only; verify it exists in us-east-1 before deployment. DRAFT is not supported.
 
 Conditions:
   ShouldCreateTicketsTable: !Equals [!Ref CreateTicketsTable, "true"]
@@ -69,7 +69,6 @@ Resources:
   AgentExecutionRole:
     Type: AWS::IAM::Role
     Properties:
-      RoleName: !Sub ${AWS::StackName}-${AWS::AccountId}
       AssumeRolePolicyDocument:
         Version: "2012-10-17"
         Statement:
@@ -104,15 +103,6 @@ Resources:
                 Condition:
                   StringEquals:
                     bedrock:GuardrailIdentifier: !Sub arn:${AWS::Partition}:bedrock:${AWS::Region}:${AWS::AccountId}:guardrail/${GuardrailId}:${GuardrailVersion}
-              - Sid: ApplyGuardrailWithUSProfile
-                Effect: Allow
-                Action:
-                  - bedrock:ApplyGuardrail
-                Resource:
-                  - !Sub arn:${AWS::Partition}:bedrock:${AWS::Region}:${AWS::AccountId}:guardrail/${GuardrailId}
-                  - !Sub arn:${AWS::Partition}:bedrock:us-east-1:${AWS::AccountId}:guardrail-profile/us.guardrail.v1:0
-                  - !Sub arn:${AWS::Partition}:bedrock:us-east-2:${AWS::AccountId}:guardrail-profile/us.guardrail.v1:0
-                  - !Sub arn:${AWS::Partition}:bedrock:us-west-2:${AWS::AccountId}:guardrail-profile/us.guardrail.v1:0
               - Sid: InvokeOnlyUSProfileModelsWithPinnedGuardrail
                 Effect: Allow
                 Action:
