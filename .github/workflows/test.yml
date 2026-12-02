@@ -22,3 +22,5 @@ jobs:
         run: python -m unittest discover -s tests -v
       - name: Lint SAM template
         run: cfn-lint template.yaml
+      - name: Lint console template
+        run: cfn-lint cloudformation-console.yaml
